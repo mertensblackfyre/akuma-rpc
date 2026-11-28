@@ -5,3 +5,4 @@ test_discord
 discord_test
 build
 .cache
+*.mkv

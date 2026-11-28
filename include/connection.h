@@ -100,74 +100,103 @@ bool UnixSocket::create() {
   return false;
 };
 
+static bool recv_exact(int fd, void *dst, size_t n) {
+  auto *p = static_cast<char *>(dst);
+  size_t total = 0;
+  while (total < n) {
+    ssize_t r = ::recv(fd, p + total, n - total, MsgFlags);
+    if (r == 0) {
+      fmt::println("peer closed the connection");
+      ::close(fd);
+      return false;
+    }
+    if (r < 0) {
+      if (errno == EAGAIN || errno == EWOULDBLOCK) {
+        fmt::println("no data available yet");
+        return total == 0;
+      }
+      perror("recv");
+      return false;
+    }
+    total += static_cast<size_t>(r);
+  }
+  return true;
+}
+
 bool UnixSocket::read() {
 
   if (fd == -1) {
     return false;
   }
 
-  char buffer[BUFFER_SIZE];
-  ssize_t received = recv(fd, buffer, BUFFER_SIZE, MsgFlags);
-  size_t offset = 0;
-  char *buffer_ptr = (char *)buffer;
+  uint32_t opcode = 0;
+  uint32_t len = 0;
 
-  if (received > 0) {
-    uint32_t opcode = 0;
-
-    ::memcpy(&opcode, buffer_ptr, sizeof(uint32_t));
-    offset += sizeof(uint32_t);
-
-    size_t len = 0;
-    ::memcpy(&len, buffer_ptr + offset, sizeof(uint32_t));
-    offset += sizeof(uint32_t);
-
-    char *payload = (char *)calloc(1, received - offset);
-    ::memcpy(payload, buffer_ptr + offset, received - offset);
-
-    try {
-      auto js_payload = nlohmann::json::parse(payload);
-
-      if (js_payload.contains("evt") && js_payload["evt"].is_string()) {
-        std::string evt = js_payload["evt"].get<std::string>();
-        if (evt == "READY")
-          state = ConnectionState::Ready;
-      }
-    } catch (const nlohmann::json::exception &e) {
-      fmt::println("JSON error: {}", e.what());
+  if (!recv_exact(fd, &opcode, sizeof(uint32_t))) {
+    if (fd >= 0) {
+      ::close(fd);
+      fd = -1;
+      state = ConnectionState::Disconnected;
     }
-
-  } else if (received == 0) {
-    fmt::println("peer closed the connection");
-    ::close(fd);
-  } else if (errno == EAGAIN || errno == EWOULDBLOCK) {
-    fmt::println("no data available yet");
-  } else {
-    perror("recv");
+    return false;
   }
+
+  if (!recv_exact(fd, &len, sizeof(uint32_t))) {
+    if (fd >= 0) {
+      ::close(fd);
+      fd = -1;
+      state = ConnectionState::Disconnected;
+    }
+    return false;
+  }
+
+  std::string payload(len, '\0');
+  if (len > 0 && !recv_exact(fd, payload.data(), len)) {
+    if (fd >= 0) {
+      ::close(fd);
+      fd = -1;
+      state = ConnectionState::Disconnected;
+    }
+    return false;
+  }
+
+  try {
+    auto js_payload = nlohmann::json::parse(payload);
+
+    if (js_payload.contains("evt") && js_payload["evt"].is_string()) {
+      std::string evt = js_payload["evt"].get<std::string>();
+      if (evt == "READY")
+        state = ConnectionState::Ready;
+    }
+  } catch (const nlohmann::json::exception &e) {
+    fmt::println("JSON error: {}", e.what());
+  }
+
   return true;
 }
 
 bool UnixSocket::send(const Packet *packet) {
 
   size_t offset = 0;
-  char *buffer = (char *)calloc(3, (sizeof(uint32_t) * 2) + packet->len);
+  uint32_t len = static_cast<uint32_t>(packet->payload.size());
+  size_t total_size = (sizeof(uint32_t) * 2) + len;
+  char *buffer = static_cast<char *>(std::malloc(total_size));
 
   if (buffer == nullptr) {
-    perror("error calloc()");
+    perror("error malloc()");
     exit(EXIT_FAILURE);
   }
 
-  uint32_t len = static_cast<uint32_t>(packet->payload.size());
   std::memcpy(buffer + offset, &packet->op, sizeof(packet->op));
   offset += sizeof(packet->op);
   std::memcpy(buffer + offset, &len, sizeof(len));
   offset += sizeof(len);
-  std::memcpy(buffer + offset, packet->payload.data(), packet->payload.size());
-  offset += packet->payload.size();
+  std::memcpy(buffer + offset, packet->payload.data(), len);
+  offset += len;
 
   ssize_t sent_bytes = ::send(fd, buffer, offset, MSG_NOSIGNAL);
+  std::free(buffer);
   if (sent_bytes < 0) {
-    free(buffer);
     ::close(fd);
     return false;
   }
@@ -176,10 +205,10 @@ bool UnixSocket::send(const Packet *packet) {
 
 inline Packet *UnixSocket::packet_builder(std::string payload,
                                           uint32_t opcode) {
-  Packet *packet = (Packet *)calloc(1, sizeof(Packet));
+  Packet *packet = new Packet{};
   packet->op = (uint32_t)opcode;
-  packet->payload = payload;
-  packet->len = payload.size();
+  packet->payload = std::move(payload);
+  packet->len = packet->payload.size();
   return packet;
 }
 

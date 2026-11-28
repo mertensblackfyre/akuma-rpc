@@ -25,16 +25,14 @@ inline int discord_rpc_handshake(UnixSocket *sock) {
   Packet *p = (Packet *)sock->packet_builder(js, (uint32_t)Opcode::Handshake);
 
   sock->send(p);
+  delete p;
   sock->read();
 
   if (sock->state != ConnectionState::Ready) {
     fmt::println("state isnt ready");
-
-    free(p);
     return EXIT_FAILURE;
   }
 
-  free(p);
   return EXIT_SUCCESS;
 }
 
@@ -45,6 +43,7 @@ inline int discord_rpc_set_activity(UnixSocket *sock, MPV_INFO info) {
 
   MediaActivity m;
   m.title = info.title;
+  m.cover_url = info.cover_url;
   m.paused = info.paused;
   m.duration_sec = info.duration;
   m.position_sec = info.time_pos;
@@ -54,17 +53,15 @@ inline int discord_rpc_set_activity(UnixSocket *sock, MPV_INFO info) {
   } else if (info.idle_active == true) {
     m.state_text = "Idle";
   } else {
-
-    m.state_text = "Playing";
+    m.state_text = "Watching";
   }
   std::string js = build_set_activity_json(m);
-  Packet *set_activity_js =
-      (Packet *)sock->packet_builder(js, (uint32_t)Opcode::Frame);
+  Packet *set_activity_js = sock->packet_builder(js, (uint32_t)Opcode::Frame);
 
   sock->send(set_activity_js);
   sock->read();
 
-  free(set_activity_js);
+  delete set_activity_js;
 
   return EXIT_SUCCESS;
 }
