@@ -32,59 +32,46 @@ public:
   AnimeResolver(const AnimeResolver &) = delete;
   AnimeResolver &operator=(const AnimeResolver &) = delete;
 
-  static ParsedMedia parse_filename(const std::string &filename) {
+  static ParsedMedia parse_filename(const std::string &raw) {
     ParsedMedia out;
-    std::string stem = std::filesystem::path(filename).stem().string();
+    std::string s = raw;
 
-    std::smatch se_match;
-    if (std::regex_search(stem, se_match,
-                          std::regex(R"([Ss](\d+)[Ee](\d+))"))) {
-      out.season = std::stoi(se_match[1].str());
-      out.episode = std::stoi(se_match[2].str());
-      stem = se_match.prefix().str() + " " + se_match.suffix().str();
-    } else {
-      std::smatch ep_match;
-      if (std::regex_search(stem, ep_match,
-                            std::regex(R"(\s+-\s+(\d+)(?:\s|$))"))) {
-        out.episode = std::stoi(ep_match[1].str());
-        stem = ep_match.prefix().str() + " " + ep_match.suffix().str();
+    auto dot = s.find_last_of('.');
+    if (dot != std::string::npos && dot + 1 < s.size()) {
+      std::string ext = s.substr(dot + 1);
+      bool is_ext = !ext.empty() && ext.size() <= 5 &&
+                    std::all_of(ext.begin(), ext.end(), [](unsigned char c) {
+                      return std::isalnum(c);
+                    });
+      if (is_ext) {
+        s = s.substr(0, dot);
       }
     }
 
-    std::regex token_re(R"(\[[^\]]*\]|\([^\)]*\)|[^\[\]\(\)]+)");
-    auto begin = std::sregex_iterator(stem.begin(), stem.end(), token_re);
-    auto end = std::sregex_iterator();
+    s = std::regex_replace(s, std::regex(R"(^\s*\[[^\]]*\]\s*)"), "");
+    s = std::regex_replace(
+        s, std::regex(R"((\s*\[[^\]]*\]|\s*\([^\)]*\))+\s*$)"), "");
 
-    bool seen_title = false;
-    std::string title_acc;
-
-    for (auto it = begin; it != end; ++it) {
-      std::string raw = it->str();
-      bool bracketed =
-          (!raw.empty() && (raw.front() == '[' || raw.front() == '('));
-      std::string inner = bracketed ? raw.substr(1, raw.size() - 2) : raw;
-
-      if (bracketed) {
-        if (!seen_title || is_tag_token(inner)) {
-          continue;
-        }
-        title_acc += " " + inner;
-      } else {
-        std::string cleaned =
-            std::regex_replace(inner, std::regex(R"(\.)"), " ");
-        cleaned = trim_copy(cleaned);
-        if (cleaned.empty() || is_tag_token(cleaned)) {
-          continue;
-        }
-        seen_title = true;
-        if (!title_acc.empty()) {
-          title_acc += " ";
-        }
-        title_acc += cleaned;
-      }
+    std::smatch m;
+    if (std::regex_search(
+            s, m,
+            std::regex(R"(.*?[\s\-_]+S(\d+)[\s\-_]*E(\d+)(?:\b|[^0-9]|$))",
+                       std::regex::icase))) {
+      out.season = std::stoi(m[1].str());
+      out.episode = std::stoi(m[2].str());
+      s = m.prefix().str();
+    } else if (std::regex_search(
+                   s, m, std::regex(R"(^(.*?)\s+-\s+0*(\d+)(?:\s+.*)?$)"))) {
+      out.episode = std::stoi(m[2].str());
+      s = m[1].str();
     }
 
-    out.title = trim_copy(title_acc);
+    s = std::regex_replace(s, std::regex(R"(\s+)"), " ");
+    auto first = s.find_first_not_of(" \t\r\n-_");
+    auto last = s.find_last_not_of(" \t\r\n-_");
+    out.title =
+        (first == std::string::npos) ? raw : s.substr(first, last - first + 1);
+
     return out;
   }
 
@@ -154,10 +141,10 @@ private:
     }
 
     static const std::vector<std::string> kKeywords = {
-        "1080p", "720p",  "2160p", "4k",     "480p",  "av1",   "hevc",
-        "x265",  "h265",  "x264",  "h264",   "bd",    "bluray", "blu-ray",
-        "web",   "web-dl","webrip","hdrip",  "10bit", "8bit",  "hdr",
-        "hdr10", "aac",   "flac",  "opus",   "ddp5.1"};
+        "1080p", "720p",   "2160p",  "4k",    "480p",  "av1",    "hevc",
+        "x265",  "h265",   "x264",   "h264",  "bd",    "bluray", "blu-ray",
+        "web",   "web-dl", "webrip", "hdrip", "10bit", "8bit",   "hdr",
+        "hdr10", "aac",    "flac",   "opus",  "ddp5.1"};
 
     for (const auto &kw : kKeywords) {
       if (lower.find(kw) != std::string::npos) {

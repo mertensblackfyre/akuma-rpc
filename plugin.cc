@@ -40,15 +40,7 @@ static bool is_meaningful_change(const MPV_INFO &prev, const MPV_INFO &curr,
 }
 
 static std::string format_display_details(const MPV_INFO &info,
-                                          const ParsedMedia &parsed,
-                                          const AnimeMetadata &meta) {
-  if (!meta.matched_title.empty()) {
-    if (parsed.episode > 0) {
-      return fmt::format("{} - S{:02d}E{:02d}", meta.matched_title,
-                         parsed.season, parsed.episode);
-    }
-    return meta.matched_title;
-  }
+                                          const ParsedMedia &parsed) {
   if (!parsed.title.empty()) {
     if (parsed.episode > 0) {
       return fmt::format("{} - S{:02d}E{:02d}", parsed.title, parsed.season,
@@ -59,8 +51,7 @@ static std::string format_display_details(const MPV_INFO &info,
   return info.title;
 }
 
-static void ipc_worker_loop(RpcSession &session, UnixSocket &sock,
-                            AnimeResolver &resolver) {
+static void ipc_worker_loop(RpcSession &session, UnixSocket &sock) {
   if (discord_rpc_handshake(&sock) != 0) {
     return;
   }
@@ -98,17 +89,13 @@ static void ipc_worker_loop(RpcSession &session, UnixSocket &sock,
       last_title = next_info.title;
       if (last_title.empty()) {
         current_parsed = {};
-        current_meta = {};
       } else {
         current_parsed = AnimeResolver::parse_filename(last_title);
-        current_meta = resolver.resolve(last_title);
       }
     }
 
     MPV_INFO activity_info = next_info;
-    activity_info.cover_url = current_meta.cover_url;
-    std::string formatted =
-        format_display_details(next_info, current_parsed, current_meta);
+    std::string formatted = format_display_details(next_info, current_parsed);
     if (!formatted.empty()) {
       activity_info.title = formatted;
     }
@@ -130,8 +117,7 @@ extern "C" int mpv_open_cplugin(mpv_handle *handle) {
   mpv_observe_property(handle, PROP_DURATION, "duration", MPV_FORMAT_DOUBLE);
   mpv_observe_property(handle, PROP_TIME_POS, "time-pos", MPV_FORMAT_DOUBLE);
 
-  std::thread worker(ipc_worker_loop, std::ref(session), std::ref(sock),
-                     std::ref(resolver));
+  std::thread worker(ipc_worker_loop, std::ref(session), std::ref(sock));
 
   MPV_INFO info;
   MPV_INFO last_queued;
