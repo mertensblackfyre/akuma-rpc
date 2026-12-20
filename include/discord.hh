@@ -8,7 +8,7 @@
 #include <nlohmann/json.hpp>
 #include <unistd.h>
 
-#include "utils.h"
+#include "utils.hh"
 
 inline int discord_rpc_handshake(UnixSocket *sock) {
   sock->create();
