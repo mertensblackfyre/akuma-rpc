@@ -3,7 +3,7 @@
 #include <cstdlib>
 #include <fmt/base.h>
 
-#include "connection.h"
+#include "connection.hh"
 #include <fmt/core.h>
 #include <nlohmann/json.hpp>
 #include <unistd.h>

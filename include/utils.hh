@@ -15,6 +15,13 @@ enum Props : uint64_t {
   PROP_TIME_POS = 5
 };
 
+struct DIR_INFO {
+  std::string dir_name;
+  bool is_file;
+  int number_dirs;
+  int number_files;
+};
+
 struct MPV_INFO {
   std::string title;
   bool paused = false, idle_active = false;

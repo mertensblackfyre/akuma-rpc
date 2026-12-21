@@ -1,16 +1,24 @@
 #include <cstdlib>
 #include <fmt/base.h>
 #include <fmt/core.h>
+#include <fmt/format.h>
 
-#include "env.hh"
 #include "media.hh"
 
 int main() {
 
-  Env::load(".env");
-  MediaResolver req;
+  MediaResolver http;
 
-  req.GET("https://api.themoviedb.org/3/authentication");
+  std::string res =
+      http.send_request("Fate.Night:UBW", MediaResolver::MediaType::MOVIE);
 
+  auto j = http.parse_response(res);
+
+  if (j == nullptr) {
+    std::string res =
+        http.send_request("Fate.Night:UBW", MediaResolver::MediaType::TV);
+
+    auto j = http.parse_response(res);
+  }
   return EXIT_SUCCESS;
 }
