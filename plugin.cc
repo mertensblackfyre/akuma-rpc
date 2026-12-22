@@ -59,7 +59,9 @@ static void discord_worker(Session &s, Discord &discord, UnixSocket &sock) {
     }
 
     if (m) {
-      activity_info.cover_url = m->poster_path;
+      activity_info.cover_url =
+          "https://image.tmdb.org/t/p/original" + m->poster_path;
+      fmt::println("{}", m->poster_path);
 
       if (m->media_type == "movie")
         activity_info.title = fmt::format("{}", m->title);

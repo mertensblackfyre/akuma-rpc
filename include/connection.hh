@@ -70,7 +70,7 @@ bool UnixSocket::create() {
   std::string dir = "/tmp";
   const char *xdg_runtime_dir = std::getenv("XDG_RUNTIME_DIR");
   if (xdg_runtime_dir != nullptr)
-    dir = std::string(xdg_runtime_dir);
+    dir = std::string(xdg_runtime_dir) + "/app/com.discordapp.Discord";
 
   for (int i = 0; i < 10; ++i) {
     std::string path = fmt::format("{}/discord-ipc-{}", dir, i);

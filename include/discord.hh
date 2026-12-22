@@ -62,7 +62,8 @@ inline int Discord::discord_rpc_handshake(UnixSocket *sock) {
   sock->create();
 
   if (sock->state != ConnectionState::Connected) {
-    fmt::println("wasnt able to discord rpc");
+    fmt::println("Discord socket not connected, state = {}",
+                 static_cast<int>(sock->state));
     return EXIT_FAILURE;
   }
 
