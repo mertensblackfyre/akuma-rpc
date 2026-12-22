@@ -3,9 +3,9 @@
 #include "env.hh"
 #include <cstdlib>
 #include <curl/curl.h>
-#include <execution>
 #include <fmt/base.h>
 #include <fmt/format.h>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <nlohmann/json_fwd.hpp>
 #include <regex>
@@ -14,16 +14,12 @@
 class MediaResolver {
 
 public:
-  enum class MediaType {
-    MOVIE = 0,
-    TV = 1,
-  };
-
   struct MediaDetails {
-    MediaType type;
     std::string poster_path;
     std::string title;
-    int epsiodes = 0;
+    std::string media_type;
+    int season = 1;
+    int epsoide = 1;
   };
 
   MediaResolver() {
@@ -36,15 +32,15 @@ public:
       is_curl = false;
   };
 
-  inline std::string send_request(const std::string &title, MediaType type);
-
-  inline std::unique_ptr<MediaDetails> get_info(const nlohmann::json &data,
-                                                MediaType type, int number_eps);
-  inline nlohmann::json parse_response(const std::string &response);
+  inline std::unique_ptr<MediaDetails> resolve(const std::string &title);
+  inline void eps_season_resolve(const std::string &path,
+                                 MediaResolver::MediaDetails &m);
 
 private:
   bool is_curl = false;
 
+  inline std::string send_request(const std::string &url);
+  static inline nlohmann::json parse_response(const std::string &response);
   static inline std::string parse_title(const std::string &title);
   static inline std::string url_encode(const std::string &title);
 
@@ -53,10 +49,49 @@ private:
   inline void set_headers();
   static inline CURL *curl;
   std::string token;
-  static inline const std::string movie_url =
-      "https://api.themoviedb.org/3/search/movie?query=";
-  static inline const std::string tv_url =
-      "https://api.themoviedb.org/3/search/tv?query=";
+  static inline const std::string search_url =
+      "https://api.themoviedb.org/3/search/multi?query=";
+};
+
+inline void MediaResolver::eps_season_resolve(const std::string &path,
+                                              MediaResolver::MediaDetails &m) {
+
+  std::filesystem::path p = path;
+  std::string a = p.filename();
+  std::string parent_dir = p.parent_path().filename();
+
+  if (m.media_type == "movie") {
+    m.epsoide = 0;
+    m.season = 0;
+  }
+  if (m.media_type == "tv") {
+    m.epsoide = 2;
+    m.season = 3;
+  }
+
+  return;
+};
+
+inline std::unique_ptr<MediaResolver::MediaDetails>
+MediaResolver::resolve(const std::string &title) {
+  std::string parsed_title = url_encode(parse_title(title));
+  std::string url = fmt::format("{}{}", search_url, parsed_title);
+  std::string res = send_request(url);
+  nlohmann::json results = parse_response(res);
+
+  std::string m_type = results[0].value("media_type", "");
+  if (m_type != "movie" && m_type != "tv") {
+    fmt::println("resolve(): wrong type");
+    return nullptr;
+  }
+  std::unique_ptr<MediaDetails> m = std::make_unique<MediaDetails>();
+  std::string t =
+      "" ? results[0].value("name", "") : results[0].value("original_name", "");
+
+  m->title = t;
+  m->poster_path = results[0].value("poster_path", "");
+  m->media_type = m_type;
+  return m;
 };
 
 std::string MediaResolver::url_encode(const std::string &title) {
@@ -121,18 +156,12 @@ inline void MediaResolver::set_headers() {
   curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
 }
 
-std::string MediaResolver::send_request(const std::string &title,
-                                        MediaType type) {
+std::string MediaResolver::send_request(const std::string &url) {
 
-  std::string url = "";
-  std::string parsed_title = url_encode(parse_title(title));
-
-  url = fmt::format("{}{}", movie_url, url_encode(parse_title(title)));
-  // if (type == MediaType::MOVIE) {
-  // } else {
-  //  url = fmt::format("{}{}", tv_url, parsed_title);
-  //  }
-  fmt::println("{}", url);
+  if (url.empty()) {
+    fmt::println("send_request(): url is empty ");
+    return "";
+  }
 
   std::string read_buff;
   if (!is_curl) {
@@ -157,19 +186,6 @@ std::string MediaResolver::send_request(const std::string &title,
   return read_buff;
 };
 
-inline std::unique_ptr<MediaResolver::MediaDetails>
-MediaResolver::get_info(const nlohmann::json &data, MediaType type,
-                        int number_eps) {
-  std::unique_ptr<MediaDetails> m = std::make_unique<MediaDetails>();
-  auto results = data[0];
-
-  m->title = results[0].value("original_name", "");
-  m->poster_path = results[0].value("poster_path", "");
-
-  m->type = type;
-  m->epsiodes = 0;
-  return m;
-}
 nlohmann::json MediaResolver::parse_response(const std::string &response) {
   nlohmann::json j = nlohmann::json::parse(response, nullptr, false);
 
@@ -182,7 +198,5 @@ nlohmann::json MediaResolver::parse_response(const std::string &response) {
     fmt::println("parse_response(): results are empty");
     return nullptr;
   }
-  std::string title = j["results"][0].value("original_name", "");
-  fmt::println("{}", title);
   return j["results"];
 };

@@ -1,24 +1,21 @@
 #include <cstdlib>
+#include <filesystem>
 #include <fmt/base.h>
 #include <fmt/core.h>
 #include <fmt/format.h>
+#include <memory>
 
 #include "media.hh"
 
 int main() {
+  std::string path1 =
+      "/mnt/extra_storage/animes/Love is war/[Anime Time] Kaguya Sama - Love "
+      "Is War/[Anime Time] Kaguya Sama - Love Is War - 01.mkv";
 
   MediaResolver http;
 
-  std::string res =
-      http.send_request("Fate.Night:UBW", MediaResolver::MediaType::MOVIE);
+  std::unique_ptr<MediaResolver::MediaDetails> m = http.resolve("Love is war");
+  http.eps_season_resolve(path1, *m);
 
-  auto j = http.parse_response(res);
-
-  if (j == nullptr) {
-    std::string res =
-        http.send_request("Fate.Night:UBW", MediaResolver::MediaType::TV);
-
-    auto j = http.parse_response(res);
-  }
   return EXIT_SUCCESS;
 }
