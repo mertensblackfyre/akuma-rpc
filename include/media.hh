@@ -1,6 +1,7 @@
 #pragma once
 
 #include "env.hh"
+#include "parser.hh"
 #include <cstdlib>
 #include <curl/curl.h>
 #include <fmt/base.h>
@@ -8,7 +9,6 @@
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <nlohmann/json_fwd.hpp>
-#include <regex>
 #include <string>
 
 class MediaResolver {
@@ -23,7 +23,7 @@ public:
   };
 
   MediaResolver() {
-    Env::load("../.env");
+    Env::load(".env");
     token = Env::get("TOKEN");
     curl = curl_easy_init();
     if (curl)
@@ -38,43 +38,62 @@ public:
 
 private:
   bool is_curl = false;
-
+  static inline CURL *curl;
+  std::string token;
+  static inline const std::string search_url =
+      "https://api.themoviedb.org/3/search/multi?query=";
   inline std::string send_request(const std::string &url);
   static inline nlohmann::json parse_response(const std::string &response);
-  static inline std::string parse_title(const std::string &title);
   static inline std::string url_encode(const std::string &title);
 
   static inline size_t write_callback(char *receivedData, size_t dataSize,
                                       size_t dataBlocks, void *outputBuffer);
   inline void set_headers();
-  static inline CURL *curl;
-  std::string token;
-  static inline const std::string search_url =
-      "https://api.themoviedb.org/3/search/multi?query=";
 };
 
 inline void MediaResolver::eps_season_resolve(const std::string &path,
                                               MediaResolver::MediaDetails &m) {
 
-  std::filesystem::path p = path;
-  std::string a = p.filename();
-  std::string parent_dir = p.parent_path().filename();
-
   if (m.media_type == "movie") {
     m.epsoide = 0;
     m.season = 0;
-  }
-  if (m.media_type == "tv") {
-    m.epsoide = 2;
-    m.season = 3;
+    return;
   }
 
+  if (m.media_type == "tv") {
+    std::filesystem::path p = path;
+    std::string file_name = p.filename();
+    std::string parent_dir = p.parent_path().filename();
+
+    std::pair<int, int> parsed_filename = Parser::get_eps_season(file_name);
+    if (parsed_filename.first == -1 && parsed_filename.second == -1) {
+      fmt::println("{} does not contain eps and season numbers", file_name);
+      return;
+    }
+    if (parsed_filename.first != -1 && parsed_filename.second != -1) {
+      m.epsoide = parsed_filename.first;
+      m.season = parsed_filename.second;
+      return;
+    }
+
+    if (parsed_filename.second == -1) {
+      parsed_filename = Parser::get_eps_season(parent_dir);
+      if (parsed_filename.second != -1) {
+        m.season = parsed_filename.second;
+        return;
+      } else {
+        m.season = 1;
+      }
+    }
+  };
+
   return;
-};
+}
 
 inline std::unique_ptr<MediaResolver::MediaDetails>
 MediaResolver::resolve(const std::string &title) {
-  std::string parsed_title = url_encode(parse_title(title));
+
+  std::string parsed_title = url_encode(Parser::get_title(title));
   std::string url = fmt::format("{}{}", search_url, parsed_title);
   std::string res = send_request(url);
   nlohmann::json results = parse_response(res);
@@ -107,31 +126,6 @@ std::string MediaResolver::url_encode(const std::string &title) {
     }
   }
   return out;
-}
-
-std::string MediaResolver::parse_title(const std::string &title) {
-  const auto icase = std::regex::icase;
-  std::string name = title;
-  static const std::regex junk(R"(\[[^\]]*\]|\([^\)]*\)|\.(?:mkv|mp4|avi)$)",
-                               icase);
-  static const std::regex seps(R"([._]+)");
-  static const std::regex info(
-      R"(^\s*(.*?))"
-      R"((?:(?:^|[\s-]+)(?:S|Season\s*)(\d+))?)"
-      R"((?:(?:\s*E|[\s-]+(?:Episode|Ep|E)\s*|\s+-\s+)(\d+)(?:v\d+)?(?:\s+-\s+.*)?)?)"
-      R"((?:\s+(?:480p|720p|1080p|2160p).*)?\s*$)",
-      icase);
-
-  name = std::regex_replace(name, junk, "");
-  name = std::regex_replace(name, seps, " ");
-
-  static const std::regex year(R"(^(.*\S)\s+(?:19|20)\d{2}(?:\s.*)?$)");
-  name = std::regex_replace(name, year, "$1");
-
-  std::smatch m;
-  if (std::regex_match(name, m, info))
-    return m[1].str();
-  return name;
 }
 
 inline size_t MediaResolver::write_callback(char *receivedData, size_t dataSize,
