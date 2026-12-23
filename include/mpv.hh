@@ -16,6 +16,7 @@ struct Mpv_Info {
   bool paused = false, idle_active = false;
   double duration = 0.0, time_pos = 0.0;
   std::string cover_url;
+  std::string state_text;
 };
 
 inline bool is_meaningful_change(const Mpv_Info &prev, const Mpv_Info &curr,

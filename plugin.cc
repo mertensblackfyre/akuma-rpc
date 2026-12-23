@@ -24,10 +24,14 @@ struct Session {
 
 static void discord_worker(Session &s, Discord &discord, UnixSocket &sock) {
 
-  MediaResolver media;
-  if (discord.discord_rpc_handshake(&sock) != 0)
+  fmt::println("worker: starting, state = {}", static_cast<int>(sock.state));
+  if (discord.discord_rpc_handshake(&sock) != 0) {
+    fmt::println("worker: handshake failed, state = {}",
+                 static_cast<int>(sock.state));
     return;
+  }
 
+  MediaResolver media;
   std::string last_title;
   std::unique_ptr<MediaResolver::MediaDetails> m;
 
@@ -50,7 +54,6 @@ static void discord_worker(Session &s, Discord &discord, UnixSocket &sock) {
 
     if (activity_info.title != last_title) {
       last_title = activity_info.title;
-      m.reset();
       if (!last_title.empty()) {
         m = media.resolve(last_title);
         if (m)
@@ -58,20 +61,19 @@ static void discord_worker(Session &s, Discord &discord, UnixSocket &sock) {
       }
     }
 
-    if (m) {
-      activity_info.cover_url =
-          "https://image.tmdb.org/t/p/original" + m->poster_path;
-      fmt::println("{}", m->poster_path);
+    if (m && !m->title.empty()) {
+      if (!m->poster_path.empty())
+        activity_info.cover_url =
+            "https://image.tmdb.org/t/p/original" + m->poster_path;
 
-      if (m->media_type == "movie")
-        activity_info.title = fmt::format("{}", m->title);
-      else if (m->media_type == "tv")
-        activity_info.title =
-            fmt::format("{} - S{:02d}E{:02d}", m->title, m->season, m->epsoide);
+      activity_info.title = m->title;
+
+      if (m->media_type == "tv")
+        activity_info.state_text =
+            fmt::format("Season {}, Episode {}", m->season, m->epsoide);
     }
 
     if (sock.state == ConnectionState::Ready) {
-      fmt::println("{}", activity_info.title);
       discord.discord_rpc_set_activity(&sock, activity_info);
     }
   }

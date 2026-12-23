@@ -40,7 +40,7 @@ Discord::build_set_activity_json(const Discord::MediaActivity &m) {
         {"large_image", m.cover_url},
         {"large_text", m.title},
         {"small_image",
-         "https://anilist.co/img/icons/android-chrome-512x512.png"},
+         "https://a.ltrbxd.com/logos/letterboxd-decal-dots-pos-rgb-500px.png"},
         {"small_text", "トラッカー"},
     };
   }

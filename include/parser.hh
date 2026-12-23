@@ -32,6 +32,9 @@ public:
 
 private:
   static std::string clean(std::string name) {
+    static const std::regex paren_year(R"([\(\[]((?:19|20)\d{2})[\)\]])");
+    name = std::regex_replace(name, paren_year,
+                              " $1 ");
     name = std::regex_replace(name, junk, "");
     return std::regex_replace(name, seps, " ");
   }

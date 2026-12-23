@@ -23,8 +23,8 @@ public:
   };
 
   MediaResolver() {
-    Env::load(".env");
-    token = Env::get("TOKEN");
+    Env::load("~/.config/mpv/scripts/.env");
+    this->token = Env::get("TOKEN");
     curl = curl_easy_init();
     if (curl)
       is_curl = true;
@@ -94,6 +94,7 @@ inline std::unique_ptr<MediaResolver::MediaDetails>
 MediaResolver::resolve(const std::string &title) {
 
   std::string parsed_title = url_encode(Parser::get_title(title));
+
   std::string url = fmt::format("{}{}", search_url, parsed_title);
   std::string res = send_request(url);
   nlohmann::json results = parse_response(res);
@@ -104,11 +105,19 @@ MediaResolver::resolve(const std::string &title) {
     return nullptr;
   }
   std::unique_ptr<MediaDetails> m = std::make_unique<MediaDetails>();
-  std::string t =
-      "" ? results[0].value("name", "") : results[0].value("original_name", "");
+  std::string t;
+  if (!results.empty()) {
+    for (const char *key :
+         {"name", "title", "original_name", "original_title"}) {
+      t = results[0].value(key, "");
+      if (!t.empty())
+        break;
+    }
+  }
 
   m->title = t;
-  m->poster_path = results[0].value("poster_path", "");
+  m->poster_path = "" ? results[0].value("poster_path", "")
+                      : results[0].value("backdrop_path", "");
   m->media_type = m_type;
   return m;
 };
@@ -140,6 +149,7 @@ inline void MediaResolver::set_headers() {
 
   struct curl_slist *headers = NULL;
   headers = curl_slist_append(headers, "accept: application/json");
+
   if (token.empty()) {
     fmt::println("token is empty");
     return;
@@ -192,5 +202,6 @@ nlohmann::json MediaResolver::parse_response(const std::string &response) {
     fmt::println("parse_response(): results are empty");
     return nullptr;
   }
+
   return j["results"];
 };
