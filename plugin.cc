@@ -33,7 +33,7 @@ static void discord_worker(Session &s, Discord &discord, UnixSocket &sock) {
 
   MediaResolver media;
   std::string last_title;
-  std::unique_ptr<MediaResolver::MediaDetails> m;
+  std::unique_ptr<MediaDetails> m;
 
   while (true) {
     Mpv_Info activity_info;

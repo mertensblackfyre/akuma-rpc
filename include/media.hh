@@ -2,6 +2,7 @@
 
 #include "env.hh"
 #include "parser.hh"
+#include "rate.hh"
 #include <cstdlib>
 #include <curl/curl.h>
 #include <fmt/base.h>
@@ -13,14 +14,6 @@
 
 class MediaResolver {
 public:
-  struct MediaDetails {
-    std::string poster_path;
-    std::string title;
-    std::string media_type;
-    int season = 1;
-    int epsoide = 1;
-  };
-
   MediaResolver() {
     Env::load("~/.config/mpv/scripts/.env");
     token = Env::get("TOKEN");
@@ -72,40 +65,59 @@ inline void MediaResolver::eps_season_resolve(const std::string &path,
   if (season != -1)
     m.season = season;
 }
+inline std::unique_ptr<MediaDetails>
+MediaResolver::resolve(const std::string &path) {
+  std::string name = std::filesystem::path(path).filename().string();
+  auto [eps, season] = Parser::get_eps_season(name);
 
-inline std::unique_ptr<MediaResolver::MediaDetails>
-MediaResolver::resolve(const std::string &title) {
-  std::string name = std::filesystem::path(title).filename().string();
-  std::string query = Parser::get_title(name);
+  MediaDetails source;
+  source.title = Parser::get_title(name);
+  source.year = Parser::get_year(name);
+  source.media_type = (eps != -1 || season != -1) ? "tv" : "";
 
-  std::string url = search_url + url_encode(query);
-  nlohmann::json results = parse_response(send_request(url));
+  static const std::regex alt(R"(\(([^()]*[A-Za-z][^()]*)\))");
+  std::smatch am;
+  if (std::regex_search(name, am, alt))
+    source.alt_title = am[1].str();
 
-  if (!results.is_array() || results.empty() || !results[0].is_object())
+  auto results =
+      parse_response(send_request(search_url + url_encode(source.title)));
+  if (!results.is_array())
     return nullptr;
 
-  const auto &first = results[0];
-  auto text = [&first](const char *key) {
-    auto it = first.find(key);
-    return it != first.end() && it->is_string() ? it->get<std::string>()
-                                                : std::string();
-  };
+  std::vector<MediaDetails> all;
+  for (const auto &item : results) {
+    if (!item.is_object())
+      continue;
 
-  auto m = std::make_unique<MediaDetails>();
-  m->media_type = text("media_type");
-  if (m->media_type != "movie" && m->media_type != "tv") {
-    fmt::println("resolve(): wrong type");
-    return nullptr;
+    auto text = [&item](const char *a, const char *b) {
+      for (const char *key : {a, b}) {
+        auto it = item.find(key);
+        if (it != item.end() && it->is_string() &&
+            !it->get<std::string>().empty())
+          return it->get<std::string>();
+      }
+      return std::string();
+    };
+
+    MediaDetails m;
+    m.media_type = text("media_type", "media_type");
+    m.title = text("name", "title");
+    m.original_title = text("original_name", "original_title");
+    m.poster_path = text("poster_path", "backdrop_path");
+
+    std::string date = text("release_date", "first_air_date");
+    if (date.size() >= 4)
+      m.year = std::atoi(date.substr(0, 4).c_str());
+
+    all.push_back(m);
   }
 
-  m->title = text("name").empty() ? text("title") : text("name");
-  m->poster_path = text("poster_path");
-  if (m->poster_path.empty())
-    m->poster_path = text("backdrop_path");
-
-  return m;
+  auto best = Rate::check(all, source);
+  if (!best)
+    return nullptr;
+  return std::make_unique<MediaDetails>(*best);
 }
-
 inline std::string MediaResolver::url_encode(const std::string &title) {
   std::string out;
   out.reserve(title.size() * 3);

@@ -15,6 +15,12 @@ public:
     return std::regex_replace(title, year, "$1");
   }
 
+  static int get_year(std::string name) {
+    static const std::regex re(R"(^.+[ ._(\[]((?:19|20)\d{2})(?=$|[ ._)\]]))");
+    std::smatch m;
+    return std::regex_search(name, m, re) ? std::stoi(m[1].str()) : 0;
+  }
+
   static std::pair<int, int> get_eps_season(std::string name) {
     name = clean(name);
     int eps = -1, season = -1;
@@ -33,8 +39,7 @@ public:
 private:
   static std::string clean(std::string name) {
     static const std::regex paren_year(R"([\(\[]((?:19|20)\d{2})[\)\]])");
-    name = std::regex_replace(name, paren_year,
-                              " $1 ");
+    name = std::regex_replace(name, paren_year, " $1 ");
     name = std::regex_replace(name, junk, "");
     return std::regex_replace(name, seps, " ");
   }
