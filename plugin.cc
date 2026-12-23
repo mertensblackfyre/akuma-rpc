@@ -84,7 +84,7 @@ extern "C" int mpv_open_cplugin(mpv_handle *handle) {
   Discord discord;
   Session s;
 
-  mpv_observe_property(handle, PROP_TITLE, "media-title", MPV_FORMAT_STRING);
+  mpv_observe_property(handle, PROP_TITLE, "path", MPV_FORMAT_STRING);
   mpv_observe_property(handle, PROP_PAUSE, "pause", MPV_FORMAT_FLAG);
   mpv_observe_property(handle, PROP_IDLE, "idle-active", MPV_FORMAT_FLAG);
   mpv_observe_property(handle, PROP_DURATION, "duration", MPV_FORMAT_DOUBLE);
